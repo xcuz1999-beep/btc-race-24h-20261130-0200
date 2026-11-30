@@ -14,6 +14,11 @@
 //     close falling 1.2% under the highest close since the position was opened (a trailing
 //     stop that only ever locks in a trend that has already moved); or the close falling 1.5%
 //     under the position's cost basis (a hard stop for a trend that fails at once).
+//   - Profit ratchet (revision, 30 Nov): once the highest close since entry is 2.0% above
+//     the cost basis, the trade has proven itself, so the trailing stop tightens to 0.8%:
+//     a proven trend that turns is exited near its peak instead of giving the gain back
+//     while the slow EMA cross catches up. Below +2.0% the 1.2% trail still applies, so
+//     an unproven leg keeps its room to develop and is not shaken out by ordinary noise.
 //   - Re-entry: after a stop exit (not a trend exit) with the trend still up and momentum
 //     still positive, a close at a new 60-bar high re-enters at full size: a stopped-out leg
 //     of a living trend is a pause, not a verdict. A 30-bar cooldown after every exit keeps
@@ -38,6 +43,11 @@ const MOM_BARS = 120;
 const MOM_MIN = 0.001;
 /** Trailing stop: exit at this fraction under the highest close since entry (0.012 = 1.2%). */
 const TRAIL = 0.012;
+/** Profit ratchet: once the high-water is this far above the cost basis (0.02 = +2.0%),
+    the trailing stop tightens to RATCHET_TRAIL. */
+const RATCHET_PROFIT = 0.02;
+/** Tightened trailing stop for a proven (+2.0%) position (0.008 = 0.8%). */
+const RATCHET_TRAIL = 0.008;
 /** Hard stop: exit at this fraction under the cost basis (0.015 = 1.5%). */
 const HARD_STOP = 0.015;
 /** Bars of quiet after any exit before a new entry is considered. */
@@ -174,9 +184,10 @@ await runBars({
         } else if (close > s.highWater!) {
           s.highWater = close;
         }
+        const trail = s.highWater! >= s.entryRef * (1 + RATCHET_PROFIT) ? RATCHET_TRAIL : TRAIL;
         const exit =
           sig.crossDown ||
-          close <= s.highWater! * (1 - TRAIL) ||
+          close <= s.highWater! * (1 - trail) ||
           close <= s.entryRef * (1 - HARD_STOP);
         if (exit && orders.length < caps.max_orders_per_bar) {
           orders.push({ side: 'sell', symbol, qty: held.qty, max_slippage_bps: MAX_SLIPPAGE_BPS });
